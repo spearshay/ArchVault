@@ -47,6 +47,16 @@ def _build_menu():
         "import archvault_menu; archvault_menu.open_master()")
     sub.add_menu_entry("ArchVault", master)
 
+    cp = unreal.ToolMenuEntry(name="ArchVault_CopyToProject",
+                              type=unreal.MultiBlockType.MENU_ENTRY)
+    cp.set_label("Copy Selected into This Project")
+    cp.set_tool_tip("Select ArchVault materials/instances in the Content Browser (in a JOB project): copies them "
+                    "+ their masters/textures into /Game/Materials, so the job never references /ArchVault")
+    cp.set_string_command(
+        unreal.ToolMenuStringCommandType.PYTHON, "",
+        "import importlib, archvault_copy; importlib.reload(archvault_copy); archvault_copy.run()")
+    sub.add_menu_entry("Materials", cp)
+
     fill = unreal.ToolMenuEntry(name="ArchVault_FillMI",
                                 type=unreal.MultiBlockType.MENU_ENTRY)
     fill.set_label("Fill MI from Textures")
