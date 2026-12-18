@@ -69,19 +69,11 @@ def _build_menu():
 
     push = unreal.ToolMenuEntry(name="ArchVault_Push",
                                 type=unreal.MultiBlockType.MENU_ENTRY)
-    push.set_label("Push to GitHub  (commit + push)")
-    push.set_tool_tip("Stage + commit local changes and push the library to GitHub")
+    push.set_label("Snapshot to GitHub  (backup)")
+    push.set_tool_tip("ArchVault lives on Google Drive; this saves a restore point of it to GitHub")
     push.set_string_command(unreal.ToolMenuStringCommandType.PYTHON, "",
                             "import archvault_sync; archvault_sync.push()")
     sub.add_menu_entry("Sync", push)
-
-    pull = unreal.ToolMenuEntry(name="ArchVault_Pull",
-                                type=unreal.MultiBlockType.MENU_ENTRY)
-    pull.set_label("Pull from GitHub  (get latest)")
-    pull.set_tool_tip("Pull the latest version of the library from GitHub")
-    pull.set_string_command(unreal.ToolMenuStringCommandType.PYTHON, "",
-                            "import archvault_sync; archvault_sync.pull()")
-    sub.add_menu_entry("Sync", pull)
 
     menus.refresh_all_widgets()
     unreal.log("ArchVault: registered top-level menu")
@@ -109,3 +101,51 @@ def _register():
 
 
 _register()
+
+
+# ---- In-use flag (ArchVault lives live on Google Drive since 2026-12-18) ----
+# Each machine writes its own flag file next to the library while an editor is open,
+# and warns if another machine's flag is there: two machines saving the same asset
+# through Drive = the last save silently wins.
+import socket
+import datetime
+
+_LIB = os.path.dirname(os.path.realpath(os.path.join(_THIS_DIR, "..", "..")))
+_FLAGS = os.path.join(_LIB, "_InUse")
+_HOST = socket.gethostname()
+
+
+def _in_use_start():
+    cmd = unreal.SystemLibrary.get_command_line().lower()
+    if "-run=" in cmd or os.path.basename(_LIB) != "CraydlLibrary":
+        return  # headless runs, or an install that isn't the Drive library
+    os.makedirs(_FLAGS, exist_ok=True)
+    mine = os.path.join(_FLAGS, _HOST + ".txt")
+    with open(mine, "w") as fh:
+        fh.write("UE open on %s since %s (%s)\n" % (_HOST, datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
+                                                  unreal.Paths.get_project_file_path()))
+    unreal.register_python_shutdown_callback(lambda: os.path.exists(mine) and os.remove(mine))
+    others = []
+    for n in os.listdir(_FLAGS):
+        if n.endswith(".txt") and n[:-4] != _HOST:
+            try:
+                others.append(open(os.path.join(_FLAGS, n)).read().strip())
+            except Exception:
+                others.append(n)
+    if not others:
+        return
+    msg = ("ArchVault is also open on another machine:\n\n%s\n\nDon't save library assets here until UE is closed "
+           "there and Google Drive says it's up to date.\n\nIf UE isn't really open there, it probably crashed: "
+           "delete that machine's file in\n%s" % ("\n".join(others), _FLAGS))
+    state = {}
+
+    def _warn(dt):
+        unreal.unregister_slate_post_tick_callback(state["h"])
+        unreal.EditorDialog.show_message("ArchVault in use elsewhere", msg, unreal.AppMsgType.OK)
+    state["h"] = unreal.register_slate_post_tick_callback(_warn)
+
+
+try:
+    _in_use_start()
+except Exception as e:
+    unreal.log_warning("ArchVault in-use flag: %s" % e)

@@ -14,7 +14,12 @@ import unreal
 
 def _repo():
     # .../ArchVault/Content/Python/archvault_sync.py -> .../ArchVault
-    return os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+    here = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+    if os.path.isdir(os.path.join(here, ".git")):
+        return here
+    # Live on Google Drive (2026-12-18): git can't sit on the Drive mount, so each machine keeps
+    # the history in D:\Tools\ArchVault with core.worktree pointing at the Drive folder.
+    return r"D:\Tools\ArchVault"
 
 
 _GIT = None
@@ -58,6 +63,13 @@ def push():
                                                                 AUTHORING_VERSION, AUTHORING_VERSION))
         return
     unreal.log("ArchVault: push starting (" + _repo() + ")")
+    if not os.path.isdir(os.path.join(_repo(), ".git")):
+        _dialog("ArchVault — Snapshot not set up", "No git history at %s on this machine." % _repo())
+        return
+    # The Drive folder is the truth: move this machine's history to GitHub's latest first
+    # (keeps the files as they are), so a snapshot from either machine never needs a merge.
+    _git(["fetch", "-q"])
+    _git(["reset", "-q", "origin/main"])
     _git(["add", "-A"])
     changed = _git(["status", "--porcelain"]).stdout.strip()
     if changed:
@@ -74,6 +86,10 @@ def push():
 
 def pull():
     """Pull the latest library from GitHub."""
+    if not os.path.isdir(os.path.join(os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")), ".git")):
+        _dialog("ArchVault — Pull not needed", "ArchVault lives on Google Drive now, so it's always current. "
+                "(A pull here could overwrite live files, so it's switched off.)")
+        return
     unreal.log("ArchVault: pull starting (" + _repo() + ")")
     res = _git(["pull"])
     out = (res.stdout + res.stderr).strip()
